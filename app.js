@@ -17,6 +17,7 @@ const fmt = {
     return v.toFixed(0);
   },
   pct(v, dp = 0) { return (v * 100).toFixed(dp) + '%'; },
+  axis(v) { return (v < 0 ? '−' : '') + 'S$' + fmt.compact(Math.abs(v)); },
   int(v) { return Math.round(v).toLocaleString('en-SG'); },
 };
 
@@ -278,6 +279,7 @@ fetch('data.json').then(r => r.json()).then(D => {
   buildAnnual(D, years);
   buildCum(D);
   buildIncome(D, years);
+  buildBook(D, years);
   buildSpending(D, years);
   buildDrill(D, years);
   buildInsights(D, years);
@@ -294,13 +296,14 @@ function kpi(label, value, foot, dark) {
 
 function buildKpis(D, years) {
   const A = D.annual, tInc = sum(A.map(r => r.income)), tExp = sum(A.map(r => r.expense));
+  const tLinked = sum(A.map(r => r.income_linked));
   const f = D.fire;
   document.getElementById('kpis').innerHTML =
     kpi('Gross income · 7 yrs', fmt.money(tInc), `${years[0]}–${years[years.length - 1]} · CAGR ${(D.insights.income_cagr * 100).toFixed(1)}%/yr`) +
-    kpi('Spending · 7 yrs', fmt.money(tExp), `incl. tax + giving · CAGR ${(D.insights.expense_cagr * 100).toFixed(1)}%/yr`) +
+    kpi('Living expenses · 7 yrs', fmt.money(tExp - tLinked), `living only · + ${fmt.compact(tLinked)} income-linked giving &amp; tax excluded`) +
     kpi('Kept · 7 yrs', fmt.money(tInc - tExp), `${fmt.pct((tInc - tExp) / tInc)} average savings rate`) +
-    kpi('Last 12 months', fmt.money(f.l12_savings), `income ${fmt.compact(f.l12_income)} − spend ${fmt.compact(f.l12_expense)} · ${fmt.pct(f.l12_savings_rate)} saved`, true) +
-    `<div class="kpi dark"><div class="label">FIRE progress (est.)</div><div class="value" id="kpi-fire">–</div><div class="foot" id="kpi-fire-foot">adjust assumptions below</div></div>`;
+    kpi('Last 12 months', fmt.money(f.l12_savings), `living ${fmt.compact(f.l12_living)} + giving/tax ${fmt.compact(f.l12_linked)} · ${fmt.pct(f.l12_savings_rate)} saved`, true) +
+    `<div class="kpi dark"><div class="label">FIRE progress</div><div class="value" id="kpi-fire">–</div><div class="foot" id="kpi-fire-foot">adjust assumptions below</div></div>`;
 }
 
 function buildAnnual(D, years) {
@@ -322,7 +325,7 @@ function buildCum(D) {
     lineChart(el, {
       labels: D.monthly.map(m => m.ym.slice(2)),
       series: [{ name: 'Cumulative savings', color: '#12708a', values: D.monthly.map(m => m.CumSavings), area: true }],
-      yFmt: v => 'S$' + fmt.compact(v), zero: true
+      yFmt: v => fmt.axis(v), zero: true
     });
   });
   const sr = D.annual.map(r => r.savings_rate);
@@ -334,7 +337,7 @@ function buildCum(D) {
      <p>Spending has grown almost exactly as fast as income. Every extra S$1 of income has pulled about ${fmt.money(D.insights.mpc, 2)} of extra spending.</p>`;
   document.getElementById('stat-where').innerHTML =
     `<h3>Where the money went</h3><div class="big">${fmt.pct(D.insights.top10_merchant_share)}</div>
-     <p>of all spending went to your top 10 payees. Giving + tax are ${fmt.pct((sum(D.annual_detail.expense['Giving & Charity']) + sum(D.annual_detail.expense['Taxes'])) / sum(D.annual.map(r => r.income)))} of gross income.</p>`;
+     <p>of all spending went to your top 10 payees. Giving and tax are income-linked — ${fmt.pct((sum(D.annual_detail.expense['Giving & Charity']) + sum(D.annual_detail.expense['Taxes'])) / sum(D.annual.map(r => r.income)))} of gross income, and excluded from the FIRE number.</p>`;
 }
 
 /* ---------------------------------------------------------------- income */
@@ -352,7 +355,7 @@ function buildIncome(D, years) {
   const sal = D.annual.map(r => r.salary), labels = years;
   const el2 = document.getElementById('chart-salary');
   chart(el2, () => barsChart(el2, {
-    labels, values: sal, yFmt: v => 'S$' + fmt.compact(v),
+    labels, values: sal, yFmt: v => fmt.axis(v),
     tipFmt: v => fmt.money(v)
   }));
 
@@ -366,12 +369,13 @@ function buildIncome(D, years) {
       <td class="${yoy > 0 ? 'up' : 'down'}">${yoy === null ? '–' : (yoy * 100).toFixed(1) + '%'}</td>
       <td>${fmt.money(r.other_income)}</td>
       <td><b>${fmt.money(r.income)}</b></td>
-      <td>${fmt.money(r.expense)}</td>
+      <td>${fmt.money(r.living)}</td>
+      <td>${fmt.money(r.income_linked)}</td>
       <td>${fmt.pct(r.savings_rate)}</td>
     </tr>`;
   }).join('');
   document.getElementById('tbl-income').innerHTML =
-    `<thead><tr><th>Year</th><th>Salary & bonus</th><th>YoY</th><th>CPF / interest / rebates</th><th>Total income</th><th>Spending</th><th>Saved</th></tr></thead><tbody>${rows}</tbody>`;
+    `<thead><tr><th>Year</th><th>Salary & bonus</th><th>YoY</th><th>CPF / interest / rebates</th><th>Total income</th><th>Living expenses</th><th>Giving + tax</th><th>Saved</th></tr></thead><tbody>${rows}</tbody>`;
 }
 
 /* ---------------------------------------------------------------- spending */
@@ -480,10 +484,8 @@ function buildInsights(D, years) {
   const adjExpense = A.map(r => r.in_progress ? r.expense / D.meta.ytd_2026 : r.expense);
   const el = document.getElementById('insight-cards');
 
-  const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const seas = Object.keys(I.seasonality_index).map(k => I.seasonality_index[k]);
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const give = Object.keys(I.giving_pct_income).map(y => ({ y, v: I.giving_pct_income[y] }));
   const tax = Object.keys(I.tax_pct_income).map(y => ({ y, v: I.tax_pct_income[y] }));
 
   const diningShare = years.map((_, i) => D.categories['Dining Out'].years[i] / sum(Object.values(D.categories).map(c => c.years[i])));
@@ -498,12 +500,8 @@ function buildInsights(D, years) {
       `Spending is indexed to an average month = 1.0. June runs <b>${(seas[5] * 100 - 100).toFixed(0)}% above average</b>, May ${(seas[4] * 100 - 100).toFixed(0)}% — school holidays and mid-year bills. December is the cheapest (${(seas[11] * 100 - 100).toFixed(0)}%).`, 'ins-season') +
     insightCard('cash-flow rhythm', 'The 6th and 13th of the month carry the bills',
       `Total spend by day of month. The 6th alone accounts for <b>${fmt.money(I.by_dayofmonth[5])}</b> and the 13th ${fmt.money(I.by_dayofmonth[12])} — GIRO/credit-card deductions that land on fixed dates. Everything else is small, steady drip spending.`, 'ins-dom') +
-    insightCard('weekday', 'Monday is the heaviest day',
-      `Mon ${fmt.compact(I.by_weekday[0])}, Sat ${fmt.compact(I.by_weekday[5])}, Sun ${fmt.compact(I.by_weekday[6])} vs mid-week ~${fmt.compact(I.by_weekday[2])}. Weekend family outings plus Monday bill runs.`, 'ins-wd') +
     insightCard('life stage', 'Two children, +87% household burn',
       `Spending per year was <b>${fmt.money(I.spend_per_year_pre_kids)}</b> before Esther (to Sep 2021), <b>${fmt.money(I.spend_per_year_after_first)}</b> with one child, and <b>${fmt.money(I.spend_per_year_after_second)}</b> after Lydia (from Jun 2023). Domestic help, healthcare and kids categories are the main difference.`, 'ins-kids') +
-    insightCard('giving', 'Giving runs at 8–13% of gross income',
-      `Church giving and offerings as a % of gross income. 2020 was ${(I.giving_pct_income['2020'] * 100).toFixed(1)}% (first-year effect), settling at ${(I.giving_pct_income['2025'] * 100).toFixed(1)}–${(I.giving_pct_income['2026'] * 100).toFixed(1)}% in 2025–26 — above the 10% tithe line in absolute dollars once CPF income is counted as gross.`, 'ins-giving') +
     insightCard('tax', 'Effective tax rate is 4–6% of gross income',
       `Income tax paid vs gross income. Because a large part of gross is CPF contributions (not taxable), the rate looks low: it sat at ${(I.tax_pct_income['2020'] * 100).toFixed(1)}–${(I.tax_pct_income['2026'] * 100).toFixed(1)}% across the period.`, 'ins-tax') +
     insightCard('substitution', 'Dining out climbs faster than groceries',
@@ -537,9 +535,6 @@ function buildInsights(D, years) {
     values: I.by_dayofmonth, color: '#2aa198', yFmt: v => fmt.compact(v), tipFmt: v => fmt.money(v)
   }));
 
-  chart(C('ins-wd'), () => barsChart(C('ins-wd'), {
-    labels: wd, values: I.by_weekday, color: '#0d3b52', yFmt: v => fmt.compact(v), tipFmt: v => fmt.money(v)
-  }));
 
   chart(C('ins-kids'), () => barsChart(C('ins-kids'), {
     labels: ['Pre-kids', '1 child', '2 children'],
@@ -547,10 +542,6 @@ function buildInsights(D, years) {
     color: '#e9a23b', yFmt: v => fmt.compact(v), tipFmt: v => fmt.money(v) + ' / yr'
   }));
 
-  chart(C('ins-giving'), () => barsChart(C('ins-giving'), {
-    labels: give.map(g => g.y.slice(2)), values: give.map(g => g.v * 100), color: '#0d3b52', threshold: 10,
-    yFmt: v => Math.round(v) + '%', tipFmt: v => v.toFixed(1) + '% of gross income'
-  }));
 
   chart(C('ins-tax'), () => barsChart(C('ins-tax'), {
     labels: tax.map(t => t.y.slice(2)), values: tax.map(t => t.v * 100), color: '#4f6d7a',
@@ -578,30 +569,76 @@ function regression(x, y) {
   const b = sxy / sxx; return { a: my - b * mx, b };
 }
 
+/* ---------------------------------------------------------------- long game */
+function buildBook(D) {
+  const B = D.book || [];
+  if (!B.length) return;
+  const el = document.getElementById('chart-principal');
+  chart(el, () => lineChart(el, {
+    labels: B.map(b => String(b.year)),
+    series: [{ name: 'Net worth (principal)', color: '#0d3b52', values: B.map(b => b.principal), area: true }],
+    yFmt: v => fmt.axis(v), zero: true
+  }));
+  const el2 = document.getElementById('chart-booksave');
+  chart(el2, () => lineChart(el2, {
+    labels: B.map(b => String(b.year)),
+    series: [
+      { name: 'Annual saving', color: '#12708a', values: B.map(b => b.saving) },
+      { name: 'Investment return', color: '#e9a23b', values: B.map(b => b.inv_return || 0) }],
+    yFmt: v => fmt.axis(v), zero: true, tipFmt: v => fmt.money(v)
+  }));
+  const trs = B.map(b => `<tr>
+      <td>${b.year} <span class="hint">· ${b.age}</span></td>
+      <td style="text-align:left">${(b.label.split('-')[1] || '')}</td>
+      <td>${fmt.money(b.income)}</td>
+      <td>${b.tax_tithe ? fmt.money(b.tax_tithe) : '·'}</td>
+      <td>${fmt.money(b.saving)}</td>
+      <td>${fmt.money(b.spending)}</td>
+      <td>${b.living_pct === null ? '·' : fmt.pct(b.living_pct)}</td>
+      <td class="${(b.inv_return || 0) < 0 ? 'down' : 'up'}">${b.inv_return === null ? '·' : fmt.money(b.inv_return)}</td>
+      <td><b>${fmt.money(b.principal)}</b></td></tr>`).join('');
+  document.getElementById('tbl-book').innerHTML =
+    `<thead><tr><th>Year · age</th><th>Employer</th><th>Annual income</th><th>Tax + tithe</th><th>Saved</th><th>Living spend</th><th>Living %</th><th>Inv. return</th><th>Principal</th></tr></thead><tbody>${trs}</tbody>`;
+
+  const b20 = B.find(b => b.year === 2020) || B[0], b26 = B[B.length - 1];
+  const growth = b26.principal - b20.principal;
+  const surplus = D.fire.cum_surplus_since_2020;
+  const retSum = sum(B.filter(b => b.year >= 2020).map(b => b.inv_return || 0));
+  document.getElementById('book-note').innerHTML =
+    `<b>Two ledgers, one story.</b> Book1 starts at age 22 (2010, BDO) with S$3,000 and reaches <b>${fmt.money(b26.principal)}</b> at ${b26.age}. ` +
+    `From 2020 to 2026 the principal grew ${fmt.money(growth)}, while this site's bank-flow ledger shows ${fmt.money(surplus)} of income − spending over the same years — ` +
+    `the gap is investment return (Book1 books ${fmt.money(retSum)} of it) plus the difference in how each side dates a year. ` +
+    `Notice Book1 has always split <em>tax + tithe</em> out of living spend (living % is 21–30% of income since 2019) — the same income-linked treatment used in the FIRE panel.`;
+}
+
 /* ---------------------------------------------------------------- FIRE */
 function buildFire(D) {
   const f = D.fire;
-  const KEY = 'ey-fire-v1';
+  const KEY = 'ey-fire-v2';
+  const linked0 = Math.round((f.giving_ratio + f.tax_ratio) * 1000) / 10;
   const defaults = {
-    income: f.l12_income, spousePct: 100, spendMult: 1.30, assets: f.cum_surplus_since_2020,
-    ret: 6.0, infl: 2.5, swr: 4.0, growth: 3.0, recorded: f.l12_expense
+    age: f.age, assets: f.assets_household, living: f.l12_living, spendMult: 1.30,
+    linkedPct: linked0, income: f.l12_income, spousePct: 100,
+    ret: 5.0, infl: 2.5, swr: 4.0, growth: 3.0
   };
   let st = Object.assign({}, defaults);
   try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) st = Object.assign(st, saved); } catch (e) { }
 
   const rows = [
-    { k: 'income', label: 'Your gross annual income (last 12m)', min: 50000, max: 400000, step: 1000, fmt: v => fmt.money(v) },
-    { k: 'spousePct', label: 'Wife\'s income, % of yours', min: 0, max: 200, step: 5, fmt: v => v + '%' },
-    { k: 'spendMult', label: 'Household spend ÷ tracked spend', min: 1, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
-    { k: 'assets', label: 'Current investable net worth', min: 0, max: 3000000, step: 5000, fmt: v => fmt.money(v) },
+    { k: 'age', label: 'Your age', min: 30, max: 70, step: 1, fmt: v => v + ' yrs' },
+    { k: 'assets', label: 'Investable net worth (household)', min: 0, max: 6000000, step: 50000, fmt: v => fmt.money(v) },
+    { k: 'living', label: 'Living expenses, last 12m (tracked)', min: 20000, max: 200000, step: 1000, fmt: v => fmt.money(v) },
+    { k: 'spendMult', label: 'Household living ÷ tracked living', min: 1, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { k: 'linkedPct', label: 'Giving + tax, % of income while working', min: 0, max: 25, step: 0.5, fmt: v => v.toFixed(1) + '%' },
+    { k: 'income', label: 'Your gross annual income', min: 50000, max: 400000, step: 1000, fmt: v => fmt.money(v) },
+    { k: 'spousePct', label: "Wife's income, % of yours", min: 0, max: 200, step: 5, fmt: v => v + '%' },
     { k: 'ret', label: 'Expected nominal return', min: 0, max: 12, step: 0.25, fmt: v => v.toFixed(2) + '%' },
     { k: 'infl', label: 'Inflation', min: 0, max: 6, step: 0.1, fmt: v => v.toFixed(1) + '%' },
     { k: 'swr', label: 'Safe withdrawal rate', min: 2.5, max: 5, step: 0.1, fmt: v => v.toFixed(1) + '%' },
     { k: 'growth', label: 'Annual growth of your savings', min: 0, max: 10, step: 0.25, fmt: v => v.toFixed(2) + '%' },
   ];
 
-  const host = document.getElementById('fire-inputs');
-  host.innerHTML = rows.map(r => `
+  document.getElementById('fire-inputs').innerHTML = rows.map(r => `
     <label for="in-${r.k}">${r.label}</label>
     <div class="row"><input id="in-${r.k}" type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${st[r.k]}">
       <span class="val" id="val-${r.k}">${r.fmt(st[r.k])}</span></div>`).join('');
@@ -617,91 +654,92 @@ function buildFire(D) {
   });
   document.getElementById('fire-reset').onclick = () => {
     st = Object.assign({}, defaults); localStorage.removeItem(KEY);
-    rows.forEach(r => { document.getElementById('in-' + r.k).value = st[r.k]; document.getElementById('val-' + r.k).textContent = r.fmt(st[r.k]); });
+    rows.forEach(r => {
+      document.getElementById('in-' + r.k).value = st[r.k];
+      document.getElementById('val-' + r.k).textContent = r.fmt(st[r.k]);
+    });
     drawFire(st, D);
   };
 
-  chart(document.getElementById('chart-fire'), () => drawFire(st, D));
   drawFire(st, D);
-  window.__drawFire = () => drawFire(st, D);
 }
 
-function simulate(st, spendMult, realReturn) {
-  const income = st.income * (1 + st.spousePct / 100);
-  const spend = st.recorded * spendMult;
-  const savings = income - spend;
-  const target = spend / (st.swr / 100);
+function fireCalc(st, spendMult, swrPct) {
+  const incomeHh = st.income * (1 + st.spousePct / 100);
+  const livingHh = st.living * spendMult;
+  const linked = incomeHh * st.linkedPct / 100;
+  const savings = incomeHh - livingHh - linked;
+  const target = livingHh / (swrPct / 100);
+  const realReturn = (1 + st.ret / 100) / (1 + st.infl / 100) - 1;
   let a = st.assets, years = 0;
   while (a < target && years < 60) {
     a = a * (1 + realReturn) + savings * Math.pow(1 + st.growth / 100, years);
     years++;
   }
-  return { years: a >= target ? years : null, target, savings, spend, income, series: null };
+  return { incomeHh, livingHh, linked, savings, target, years: a >= target ? years : null, realReturn };
 }
 
 function drawFire(st, D) {
   const el = document.getElementById('chart-fire');
-  const income = st.income * (1 + st.spousePct / 100);
-  const spend = st.recorded * st.spendMult;
-  const savings = income - spend;
-  const target = spend / (st.swr / 100);
-  const realReturn = (1 + st.ret / 100) / (1 + st.infl / 100) - 1;
-  const res = simulate(st, st.spendMult, realReturn);
-  const years = res.years;
-  const progress = Math.min(st.assets / target, 1);
+  const r = fireCalc(st, st.spendMult, st.swr);
+  const progress = st.assets / r.target;
+  const fi = r.years === 0;
+  const fiAge = r.years === null ? null : st.age + r.years;
+  const sustainable = st.assets * st.swr / 100;
 
   document.getElementById('fire-out').innerHTML = `
-    <div class="lbl">FIRE number — ${fmt.money(spend)} of annual household spending at ${st.swr.toFixed(1)}% SWR</div>
-    <div class="big">${fmt.money(target)}</div>
-    <div class="progress"><i style="width:${(progress * 100).toFixed(1)}%"></i></div>
-    <div class="lbl">${fmt.pct(progress, 1)} funded · ${fmt.money(st.assets)} of investable net worth${st.assets > target ? ' (past the line)' : ''}</div>
+    <div class="lbl">FIRE number — ${fmt.money(r.livingHh)} of annual household living expenses at ${st.swr.toFixed(1)}% SWR</div>
+    <div class="big">${fmt.money(r.target)}</div>
+    <div class="progress"><i style="width:${Math.min(progress * 100, 100).toFixed(1)}%"></i></div>
+    <div class="lbl">${fmt.pct(progress, 0)} funded · ${fmt.money(st.assets)} investable${fi ? ' · <b style="color:#1f8a5b">already financially independent</b>' : ''}</div>
     <div class="mini">
-      <div><div class="l">Years to FIRE</div><div class="v">${years === null ? '—' : years}</div></div>
-      <div><div class="l">Target year</div><div class="v">${years === null ? '—' : new Date().getFullYear() + years}</div></div>
-      <div><div class="l">Saving / month</div><div class="v">${fmt.money(savings / 12)}</div></div>
+      <div><div class="l">${fi ? 'Already FI' : 'Years to FIRE'}</div><div class="v">${fi ? '0' : (r.years === null ? '—' : r.years)}</div></div>
+      <div><div class="l">FIRE age</div><div class="v">${fiAge === null ? '—' : fiAge}</div></div>
+      <div><div class="l">Safe income at ${st.swr.toFixed(1)}%</div><div class="v">${fmt.money(sustainable)}</div></div>
     </div>
-    <p class="hint" style="margin-top:10px">Household income ${fmt.money(income)} (you ${fmt.compact(st.income)} + spouse ${fmt.compact(income - st.income)}), household spend ${fmt.money(spend)}, savings ${fmt.money(savings)} (${fmt.pct(savings / income)} rate). Real return ${(realReturn * 100).toFixed(2)}%.</p>`;
+    <p class="hint" style="margin-top:10px">While working: household income ${fmt.money(r.incomeHh)} (you ${fmt.compact(st.income)} + wife ${fmt.compact(r.incomeHh - st.income)}), living ${fmt.money(r.livingHh)}, giving + tax ${fmt.money(r.linked)} (${st.linkedPct.toFixed(1)}% of income), saved ${fmt.money(r.savings)} (${fmt.pct(r.savings / r.incomeHh)}). Real return ${(r.realReturn * 100).toFixed(2)}%.</p>
+    <p class="hint">After FIRE the giving and tax lines fall away with income — that is why the target is built on living expenses only. Not counted: HDB flat ${fmt.money(D.fire.property_hdb)} (${D.fire.hdb_lease_years} years of lease left) — a home, not an income-producing asset.</p>`;
 
-  // KPIs at top of page
   const kf = document.getElementById('kpi-fire');
   if (kf) {
     kf.textContent = fmt.pct(progress, 0);
-    document.getElementById('kpi-fire-foot').textContent = years === null ? 'increase savings or lower spend' : `~${years} yrs to ${fmt.money(target)}`;
+    document.getElementById('kpi-fire-foot').textContent =
+      fi ? `already FI · FIRE number ${fmt.money(r.target)}` : `~${r.years} yrs · FIRE at age ${fiAge}`;
   }
 
-  // projection chart
-  const N = Math.max(Math.min((years === null ? 35 : years) + 6, 45), 12);
+  const N = Math.max(Math.min((r.years === null ? 30 : r.years) + 8, 40), 22);
   let a = st.assets; const assets = [], targ = [];
   for (let t = 0; t <= N; t++) {
-    assets.push(a); targ.push(target);
-    a = a * (1 + realReturn) + savings * Math.pow(1 + st.growth / 100, t);
+    assets.push(a); targ.push(r.target);
+    a = a * (1 + r.realReturn) + r.savings * Math.pow(1 + st.growth / 100, t);
   }
-  const labels = Array.from({ length: N + 1 }, (_, i) => String(2026 + i));
-  const svgWrap = () => lineChart(el, {
-    labels, yFmt: v => 'S$' + fmt.compact(v),
+  el.innerHTML = '';
+  lineChart(el, {
+    labels: Array.from({ length: N + 1 }, (_, i) => String(st.age + i)),
+    yFmt: v => fmt.axis(v),
     series: [
       { name: 'Projected net worth (today\'s $)', color: '#12708a', values: assets, area: true },
       { name: 'FIRE target', color: '#e76f51', values: targ, dash: '6 4' }]
   });
-  const el2 = el; el2.innerHTML = ''; svgWrap();
 
-  // scenarios
-  const scen = [1.0, 1.15, 1.3, 1.5, 2.0].map(m => ({ m, ...simulate(st, m, realReturn) }));
-  document.getElementById('fire-scenarios').innerHTML = `<table class="tbl">
-    <thead><tr><th>Household spend</th><th>Annual spend</th><th>FIRE number</th><th>Years left</th><th>Target year</th></tr></thead>
-    <tbody>${scen.map(s => `<tr>
-      <td>${(st.recorded * s.m / 1000).toFixed(1)}k (${s.m.toFixed(2)}× tracked)</td>
-      <td>${fmt.money(s.spend)}</td><td>${fmt.money(s.target)}</td>
-      <td>${s.years === null ? '—' : s.years}</td><td>${s.years === null ? '—' : 2026 + s.years}</td></tr>`).join('')}</tbody></table>`;
+  const scen = [1.0, 1.15, 1.3, 1.5, 2.0].map(m => ({ m, ...fireCalc(st, m, st.swr) }));
+  document.getElementById('fire-scenarios').innerHTML = `<table class="tbl compact">
+    <thead><tr><th>Household living</th><th>FIRE number</th><th>Funded</th><th>Years</th><th>FIRE age</th></tr></thead>
+    <tbody>${scen.map(s => {
+      const p = st.assets / s.target;
+      return `<tr><td>${s.m.toFixed(2)}× (${(st.living * s.m / 1000).toFixed(0)}k)</td>
+        <td>${fmt.money(s.target)}</td>
+        <td class="${p >= 1 ? 'up' : ''}">${fmt.pct(p, 0)}</td>
+        <td>${s.years === null ? '—' : s.years}</td><td>${s.years === null ? '—' : st.age + s.years}</td></tr>`;
+    }).join('')}</tbody></table>`;
 
-  // sensitivity grid
-  const rets = [3, 4, 5, 6, 7];
+  const swrs = [3, 3.5, 4, 4.5, 5];
   const mults = [1.0, 1.15, 1.3, 1.5, 2.0];
-  let html = `<table class="tbl"><thead><tr><th>spend ÷ tracked</th>${rets.map(r => `<th>${r}% real</th>`).join('')}</tr></thead><tbody>`;
+  let html = `<table class="tbl compact"><thead><tr><th>living</th>${swrs.map(x => `<th>${x}%</th>`).join('')}</tr></thead><tbody>`;
   mults.forEach(m => {
-    html += `<tr><td>${m.toFixed(2)}× (${(st.recorded * m / 1000).toFixed(0)}k)</td>` +
-      rets.map(r => {
-        const s = simulate(st, m, r / 100);
+    html += `<tr><td>${m.toFixed(2)}× (${(st.living * m / 1000).toFixed(0)}k)</td>` +
+      swrs.map(x => {
+        const s = fireCalc(st, m, x);
         return `<td>${s.years === null ? '—' : s.years}</td>`;
       }).join('') + '</tr>';
   });
@@ -709,7 +747,9 @@ function drawFire(st, D) {
   document.getElementById('fire-sens').innerHTML = html;
 
   document.getElementById('fire-note').innerHTML =
-    `<b>How to read this.</b> Defaults: your last-12-months gross income (${fmt.money(D.fire.l12_income)}), wife's income assumed equal to yours, household spending = ${st.spendMult.toFixed(2)}× the ${fmt.money(D.fire.l12_expense)} tracked in the file (to account for what you both spend outside the tracked accounts), and investable net worth = the ${fmt.money(D.fire.cum_surplus_since_2020)} of cumulative tracked savings since 2020 — replace that with your real balance (CPF + T-bills + SRS + iFAST + cash) for an accurate answer.`;
+    `<b>How to read this.</b> Living expenses = last-12-months tracked spending (${fmt.money(D.fire.l12_expense)}) minus giving and IRAS tax (${fmt.money(D.fire.l12_linked)}) = <b>${fmt.money(D.fire.l12_living)}</b>. ` +
+    `Those two are income-linked — ${(D.fire.giving_ratio * 100).toFixed(1)}% + ${(D.fire.tax_ratio * 100).toFixed(1)}% ≈ <b>${((D.fire.giving_ratio + D.fire.tax_ratio) * 100).toFixed(1)}% of gross income</b> over 2023–25 — so they are charged against income while you work and assumed to stop when income stops. ` +
+    `Investable net worth defaults to S$1.5M each (S$3.0M household). Household living = ${st.spendMult.toFixed(2)}× tracked, covering what your wife spends outside these accounts.`;
 }
 
 /* ---------------------------------------------------------------- method */
@@ -723,7 +763,9 @@ function buildMethod(D, years) {
     <li><b>Merchant extraction.</b> Where the bank printed a card/terminal number (e.g. NETS 16282362) or generic text, the real payee was taken from the second/third description column, then cleaned of "SINGAPORE SG / PTE LTD" noise and merged by brand.</li>
     <li><b>Three-level hierarchy.</b> Group 1 = 15 standard buckets, Group 2 = sub-bucket, Group 3 = merchant/brand. The original free-text "Group 1" (51 inconsistent labels, e.g. Grocery vs Groceries, Home-Cook vs Groceries) was used only as a fallback signal.</li>
     <li><b>Income includes CPF.</b> Salary is as credited (net of employee CPF); CPF contributions from the CPF statement are added back, so "Earned income" is gross. Interest, rebates and government payouts are separate Group 2s.</li>
-    <li><b>Refunds stay net.</b> Negative amounts inside an expense category (insurance claims, returns) reduce that category instead of becoming income.</li>`;
+    <li><b>Refunds stay net.</b> Negative amounts inside an expense category (insurance claims, returns) reduce that category instead of becoming income.</li>
+    <li><b>Income-linked vs living.</b> Cornerstone giving and IRAS tax are split out of spending as income-linked charges (tithe scales with income, tax with taxable income). "Living expenses" everywhere on this page means total spending minus those two.</li>
+    <li><b>Long-run ledger.</b> <code>Book1.xlsx</code> (your own savings history 2010–2026, age 22 → 38) adds what bank statements cannot: the years before 2020 and investment returns. Its 2026 principal (S$1,501,794) is the per-person net worth used in the FIRE panel.</li>`;
 
   const cm = D.categories['Cash & Miscellaneous'] || { years: [], children: {} };
   const cash = sum(cm.years || []);
@@ -733,9 +775,10 @@ function buildMethod(D, years) {
     <li><b>Expenses are shared with your wife, but only your accounts are in this file.</b> Anything she pays from her own cards/accounts is invisible here, which is why the FIRE panel multiplies tracked spend by an adjustable factor (default 1.30×).</li>
     <li><b>Cash is a black box.</b> Of ${fmt.money(cash)} in "Cash & Miscellaneous", ${fmt.money(atm)} is ATM cash withdrawals (NETS) — the spending behind that cash is unknown. The rest is small peer transfers and misc.</li>
     <li><b>DCS card bills are unitemised.</b> ${fmt.money(dcs)} of "Bill Payment 361542332" was originally tagged Groceries by you; it is kept in Groceries as "DCS Card (unitemised)" — the individual purchases are not in the statements.</li>
-    <li><b>Investment returns are not modelled.</b> The wealth curve is income − spending (cash-flow), so it ignores gains/losses on T-bills, SRS and iFAST — and ignores anything you owned before Jan 2020.</li>
+    <li><b>Two different lenses.</b> The Overview wealth curve is cash-flow only (income − spending since Jan 2020, no returns, nothing before 2020). Book1 is the opposite: it carries the whole 2010–2026 history and books returns each year. Read them together — the gap between them is investment return.</li>
     <li><b>2026 is partial</b> (1 Jan → 14 Dec, ${fmt.pct(D.meta.ytd_2026)} of the year). All 2026 bars are as-recorded; correlations and CAGR use the annualised figure, and the FIRE panel uses the last-12-months window (14 Dec 2025 → 14 Dec 2026) instead.</li>
-    <li><b>Giving and tax are flagged separately</b> although they sit inside "Spending" — the savings rate therefore already nets them out.</li>`;
+    <li><b>Giving and tax are income-linked.</b> They sit inside "Spending" (so the savings rate nets them out), but the FIRE number capitalises living expenses only — the ${fmt.pct(D.fire.giving_ratio + D.fire.tax_ratio, 1)} of gross income they take while you work is assumed to disappear when income does. If you plan to keep giving after FIRE, raise the "giving + tax %" slider.</li>
+    <li><b>HDB flat ${fmt.money(D.fire.property_hdb)}</b> (61 years of lease left) is excluded from investable net worth: it is your home, and leasehold value decays. Total net worth including it would be ${fmt.money(D.fire.assets_household + D.fire.property_hdb)}.</li>`;
 
   // taxonomy table
   const names = Object.keys(D.categories);
