@@ -29,7 +29,7 @@ nav a:hover{background:#eef3f7;color:var(--navy)}
 
 /* ---------- layout ---------- */
 main{max-width:1240px;margin:0 auto;padding:22px 24px 60px}
-.section{padding:34px 0 8px;scroll-margin-top:70px}
+.section{padding:34px 0 8px;scroll-margin-top:136px}
 .grid{display:grid;gap:18px;margin-bottom:18px}
 .grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -66,6 +66,7 @@ table.tbl th,table.tbl td{padding:7px 8px;text-align:right;border-bottom:1px sol
 table.tbl th:first-child,table.tbl td:first-child{text-align:left}
 table.tbl th{font-weight:600;color:var(--muted);font-size:.74rem;text-transform:uppercase;letter-spacing:.05em}
 table.tbl tbody tr:hover{background:#f7fafc}
+table.tbl.compact th,table.tbl.compact td{padding:6px 4px;font-size:.78rem}
 .up{color:var(--good)} .down{color:var(--bad)}
 
 /* ---------- drill ---------- */
