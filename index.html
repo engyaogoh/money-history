@@ -19,6 +19,7 @@
   <nav id="nav">
     <a href="#overview">Overview</a>
     <a href="#income">Income</a>
+    <a href="#longgame">Long game</a>
     <a href="#spending">Spending</a>
     <a href="#correlations">Correlations</a>
     <a href="#fire">FIRE</a>
@@ -63,6 +64,24 @@
     <table class="tbl" id="tbl-income"></table>
   </div>
   <p class="note">Income here is <em>gross</em>: the bank statement shows salary net of employee CPF, and the CPF statement adds the full CPF contribution back (employee + employer). Treat "Earned income" as total cost-to-company of your job, not cash in hand.</p>
+</section>
+
+<section id="longgame" class="section">
+  <h2>The long game · 2010 → 2026</h2>
+  <div class="grid two">
+    <div class="card">
+      <div class="card-head"><h3>Net worth, age 22 → 38</h3><span class="hint">your own ledger, one person · ends at S$1.50M in 2026</span></div>
+      <div class="chart tall" id="chart-principal"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Saved vs earned each year</h3><span class="hint">lines: annual saving vs investment return</span></div>
+      <div class="chart tall" id="chart-booksave"></div>
+    </div>
+  </div>
+  <div class="card wide">
+    <table class="tbl" id="tbl-book"></table>
+  </div>
+  <p class="note" id="book-note"></p>
 </section>
 
 <section id="spending" class="section">
@@ -120,7 +139,7 @@
       <div id="fire-scenarios"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h3>Sensitivity: years to FIRE</h3><span class="hint">rows = household spend ÷ tracked spend · columns = real return</span></div>
+      <div class="card-head"><h3>Sensitivity: years to FIRE</h3><span class="hint">rows = household living ÷ tracked living · columns = safe withdrawal rate</span></div>
       <div id="fire-sens"></div>
     </div>
   </div>
