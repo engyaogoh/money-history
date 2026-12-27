@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eng Yao · Money 2020–2026 · FIRE dashboard</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <div>
+      <h1>Money 2020 → 2026</h1>
+      <p class="sub" id="subline">Loading…</p>
+    </div>
+  </div>
+  <nav id="nav">
+    <a href="#overview">Overview</a>
+    <a href="#income">Income</a>
+    <a href="#spending">Spending</a>
+    <a href="#correlations">Correlations</a>
+    <a href="#fire">FIRE</a>
+    <a href="#method">Method</a>
+  </nav>
+</header>
+
+<main>
+
+<section id="overview" class="section">
+  <div class="kpis" id="kpis"></div>
+  <div class="grid two">
+    <div class="card">
+      <div class="card-head"><h3>Income, spending and what you kept</h3><span class="hint">per calendar year · 2026 is Jan–14 Dec</span></div>
+      <div class="chart" id="chart-annual"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Estimated wealth built since Jan 2020</h3><span class="hint">cumulative income − spending (before investment returns)</span></div>
+      <div class="chart" id="chart-cum"></div>
+    </div>
+  </div>
+  <div class="grid three">
+    <div class="card stat" id="stat-saving"></div>
+    <div class="card stat" id="stat-cagr"></div>
+    <div class="card stat" id="stat-where"></div>
+  </div>
+</section>
+
+<section id="income" class="section">
+  <h2>Income</h2>
+  <div class="grid two">
+    <div class="card">
+      <div class="card-head"><h3>Gross income by source</h3><span class="hint">salary + CPF contributions + interest + rebates</span></div>
+      <div class="chart" id="chart-income"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Salary trajectory</h3><span class="hint">year-on-year growth</span></div>
+      <div class="chart" id="chart-salary"></div>
+    </div>
+  </div>
+  <div class="card wide">
+    <table class="tbl" id="tbl-income"></table>
+  </div>
+  <p class="note">Income here is <em>gross</em>: the bank statement shows salary net of employee CPF, and the CPF statement adds the full CPF contribution back (employee + employer). Treat "Earned income" as total cost-to-company of your job, not cash in hand.</p>
+</section>
+
+<section id="spending" class="section">
+  <h2>Spending</h2>
+  <div class="grid two">
+    <div class="card">
+      <div class="card-head">
+        <h3>Spending by Group 1</h3>
+        <div class="toggle" id="toggle-spend"><button data-mode="abs" class="on">S$</button><button data-mode="pct">%</button></div>
+      </div>
+      <div class="chart tall" id="chart-spend"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>This year's mix</h3><span class="hint">2026, 1 Jan – 14 Dec</span></div>
+      <div class="chart tall" id="chart-donut"></div>
+    </div>
+  </div>
+  <div class="card wide">
+    <div class="card-head"><h3>Group 1 → Group 2 → Group 3</h3><span class="hint">click a row to drill down</span></div>
+    <div id="drill"></div>
+  </div>
+  <div class="grid two">
+    <div class="card">
+      <div class="card-head"><h3>Biggest merchants (7 years)</h3></div>
+      <div class="chart tall" id="chart-merchants"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Savings rate by year</h3><span class="hint">(income − spending) ÷ income</span></div>
+      <div class="chart" id="chart-sr"></div>
+    </div>
+  </div>
+</section>
+
+<section id="correlations" class="section">
+  <h2>What the numbers say about each other</h2>
+  <div class="grid two" id="insight-cards"></div>
+</section>
+
+<section id="fire" class="section">
+  <h2>FIRE</h2>
+  <div class="grid fire">
+    <div class="card controls">
+      <div class="card-head"><h3>Assumptions</h3><span class="hint" id="fire-reset-wrap"><button id="fire-reset" class="link">reset</button></span></div>
+      <div id="fire-inputs"></div>
+    </div>
+    <div class="card results">
+      <div class="card-head"><h3>Distance to financial independence</h3></div>
+      <div id="fire-out"></div>
+      <div class="chart tall" id="chart-fire"></div>
+    </div>
+  </div>
+  <div class="grid two">
+    <div class="card">
+      <div class="card-head"><h3>What "FIRE number" means for each spending level</h3></div>
+      <div id="fire-scenarios"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Sensitivity: years to FIRE</h3><span class="hint">rows = household spend ÷ tracked spend · columns = real return</span></div>
+      <div id="fire-sens"></div>
+    </div>
+  </div>
+  <p class="note" id="fire-note"></p>
+</section>
+
+<section id="method" class="section">
+  <h2>Method, taxonomy and caveats</h2>
+  <div class="grid two">
+    <div class="card">
+      <h3>How the 8,836 rows were standardised</h3>
+      <ol class="tight" id="method-list"></ol>
+    </div>
+    <div class="card">
+      <h3>Caveats you should keep in mind</h3>
+      <ul class="tight" id="caveats"></ul>
+    </div>
+  </div>
+  <div class="card wide">
+    <div class="card-head"><h3>The standardised taxonomy</h3><span class="hint">Group 1 → Group 2, 7-year totals</span></div>
+    <div id="taxonomy"></div>
+  </div>
+  <p class="note"><a href="expense_history_standardised.csv" download>Download the standardised ledger (CSV, 8,836 rows · Flow · Group 1 · Group 2 · Group 3)</a></p>
+</section>
+
+</main>
+<footer>
+  <p>Built from <code>Expense history-2020 to 2026.xlsx</code> · personal use · numbers in SGD.</p>
+</footer>
+
+<div id="tip" class="tip"></div>
+<script src="app.js"></script>
+</body>
+</html>
