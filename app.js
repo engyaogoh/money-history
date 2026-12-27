@@ -204,11 +204,11 @@ function hbarChart(el, opt) {
 
 function scatterChart(el, opt) {
   const { svg, w, h } = newSvg(el);
-  const m = { l: 46, r: 14, t: 16, b: 42 };
+  const m = { l: 46, r: 22, t: 22, b: 42 };
   const cw = w - m.l - m.r, ch = h - m.t - m.b;
   const xs = opt.points.map(p => p.x), ys = opt.points.map(p => p.y);
-  const x0 = Math.min(...xs) * 0.92, x1 = Math.max(...xs) * 1.05;
-  const y0 = Math.min(...ys) * 0.92, y1 = Math.max(...ys) * 1.05;
+  const x0 = Math.min(...xs) * 0.92, x1 = Math.max(...xs) * 1.06;
+  const y0 = Math.min(...ys) * 0.92, y1 = Math.max(...ys) * 1.06;
   const X = v => m.l + ((v - x0) / (x1 - x0 || 1)) * cw;
   const Y = v => m.t + ch - ((v - y0) / (y1 - y0 || 1)) * ch;
   for (let k = 0; k <= 4; k++) {
@@ -231,10 +231,14 @@ function scatterChart(el, opt) {
     c.addEventListener('mousemove', e => showTip(e, `<b>${p.label}</b><br>${fmt.money(p.x)} → ${fmt.money(p.y)}`));
     c.addEventListener('mouseleave', hideTip);
     svg.appendChild(c);
+    const tw = String(p.label).length * 6.4 + 4;
     let lx = X(p.x) + 7, ly = Y(p.y) - 7;
+    if (lx + tw > w - 3) lx = X(p.x) - 7 - tw;      // flip to the left of the dot
+    if (lx < m.l + 2) lx = m.l + 2;
+    if (ly < m.t + 9) ly = m.t + 9;                 // keep inside the top edge
+    if (ly > m.t + ch - 3) ly = m.t + ch - 3;
     let guard = 0;
-    while (placed.some(q => Math.abs(q[0] - lx) < 26 && Math.abs(q[1] - ly) < 11) && guard < 6) { ly += 12; guard++; }
-    if (lx > w - m.r - 26) lx -= 34;
+    while (placed.some(q => Math.abs(q[0] - lx) < 30 && Math.abs(q[1] - ly) < 14) && guard < 8) { ly += 12; guard++; }
     placed.push([lx, ly]);
     svg.appendChild(S('text', { x: lx, y: ly, class: 'axis', fill: '#5b6b7b' }, p.label));
   });
@@ -269,11 +273,11 @@ function barsChart(el, opt) {
 }
 
 /* ---------------------------------------------------------------- load */
-fetch('data.json').then(r => r.json()).then(D => {
+fetch('data.json?t=' + Math.floor(Date.now() / 3600000)).then(r => r.json()).then(D => {
   window.D = D;
   const years = D.meta.years.map(String);
   document.getElementById('subline').textContent =
-    `${D.meta.date_min} → ${D.meta.date_max} · ${D.meta.n_rows.toLocaleString()} bank & card lines standardised into ${Object.keys(D.categories).length} Group 1 buckets`;
+    `${D.meta.date_min} → ${D.meta.date_max} · ${D.meta.n_rows.toLocaleString()} bank & card lines standardised into ${Object.keys(D.categories).length} spending buckets (+ giving & tax as income adjustments)`
 
   buildKpis(D, years);
   buildAnnual(D, years);
@@ -296,12 +300,13 @@ function kpi(label, value, foot, dark) {
 
 function buildKpis(D, years) {
   const A = D.annual, tInc = sum(A.map(r => r.income)), tExp = sum(A.map(r => r.expense));
+  const tSaved = sum(A.map(r => r.savings));
   const tLinked = sum(A.map(r => r.income_linked));
   const f = D.fire;
   document.getElementById('kpis').innerHTML =
     kpi('Gross income · 7 yrs', fmt.money(tInc), `${years[0]}–${years[years.length - 1]} · CAGR ${(D.insights.income_cagr * 100).toFixed(1)}%/yr`) +
-    kpi('Living expenses · 7 yrs', fmt.money(tExp - tLinked), `living only · + ${fmt.compact(tLinked)} income-linked giving &amp; tax excluded`) +
-    kpi('Kept · 7 yrs', fmt.money(tInc - tExp), `${fmt.pct((tInc - tExp) / tInc)} average savings rate`) +
+    kpi('Living spending · 7 yrs', fmt.money(tExp), `giving &amp; IRAS tax (${fmt.compact(tLinked)}) are income adjustments, not spending`) +
+    kpi('Kept · 7 yrs', fmt.money(tSaved), `${fmt.pct(tSaved / tInc)} average savings rate · net of giving &amp; tax`) +
     kpi('Last 12 months', fmt.money(f.l12_savings), `living ${fmt.compact(f.l12_living)} + giving/tax ${fmt.compact(f.l12_linked)} · ${fmt.pct(f.l12_savings_rate)} saved`, true) +
     `<div class="kpi dark"><div class="label">FIRE progress</div><div class="value" id="kpi-fire">–</div><div class="foot" id="kpi-fire-foot">adjust assumptions below</div></div>`;
 }
@@ -313,7 +318,7 @@ function buildAnnual(D, years) {
       labels: years, mode: 'abs',
       series: [
         { name: 'Kept (savings)', color: '#7fc8b8', values: D.annual.map(r => r.savings) },
-        { name: 'Spending', color: '#0d3b52', values: D.annual.map(r => r.expense) },
+        { name: 'Living spending', color: '#0d3b52', values: D.annual.map(r => r.expense) },
       ]
     });
   });
@@ -337,7 +342,7 @@ function buildCum(D) {
      <p>Spending has grown almost exactly as fast as income. Every extra S$1 of income has pulled about ${fmt.money(D.insights.mpc, 2)} of extra spending.</p>`;
   document.getElementById('stat-where').innerHTML =
     `<h3>Where the money went</h3><div class="big">${fmt.pct(D.insights.top10_merchant_share)}</div>
-     <p>of all spending went to your top 10 payees. Giving and tax are income-linked — ${fmt.pct((sum(D.annual_detail.expense['Giving & Charity']) + sum(D.annual_detail.expense['Taxes'])) / sum(D.annual.map(r => r.income)))} of gross income, and excluded from the FIRE number.</p>`;
+     <p>of living spending went to your top 10 payees. Giving and IRAS tax (${fmt.pct(D.fire.giving_ratio + D.fire.tax_ratio)} of gross income) are treated as income adjustments, so they are not in any spending chart.</p>`;
 }
 
 /* ---------------------------------------------------------------- income */
@@ -494,20 +499,20 @@ function buildInsights(D, years) {
   el.innerHTML =
     insightCard('correlation', 'Income and spending rise together',
       `Annual <b>Pearson r = ${I.corr_income_expense_annual.toFixed(2)}</b> (Spearman ρ = ${I.corr_income_expense_annual_spearman.toFixed(2)}), so higher income years are higher spending years. The marginal propensity to consume is <span class="num">${I.mpc.toFixed(2)}</span>: each extra S$1 of income has brought about ${(I.mpc * 100).toFixed(0)} cents of extra spending. Monthly correlation is ~${I.corr_income_expense_monthly.toFixed(2)} — income is lumpy (salary + bonus), spending is smooth.`, 'ins-scatter') +
-    insightCard('lifestyle inflation', 'Your spending grows as fast as your salary',
-      `Income CAGR <b>${(I.income_cagr * 100).toFixed(1)}%</b> vs spending CAGR <b>${(I.expense_cagr * 100).toFixed(1)}%</b> over ${years[0]}–${years[years.length - 1]}. Both indexed to 2020 = 100 below: the two lines are nearly the same slope, which is why the savings <em>rate</em> stays flat around 60%.`, 'ins-index') +
+    insightCard('lifestyle inflation', I.expense_cagr > I.income_cagr ? 'Spending is growing faster than your salary' : 'Your spending grows as fast as your salary',
+      `Income CAGR <b>${(I.income_cagr * 100).toFixed(1)}%</b> vs living-spending CAGR <b>${(I.expense_cagr * 100).toFixed(1)}%</b> over ${years[0]}–${years[years.length - 1]} (both indexed to 2020 = 100 below). Living costs have outrun income — healthcare, domestic help and two children — but the savings <em>rate</em> has stayed near 60% because giving and tax fell from ${fmt.pct(I.giving_pct_income[years[0]] + I.tax_pct_income[years[0]], 0)} to ${fmt.pct(I.giving_pct_income[String(years[years.length - 1])] + I.tax_pct_income[String(years[years.length - 1])], 0)} of income.`, 'ins-index') +
     insightCard('seasonality', 'May–June and Sep–Oct are the expensive months',
       `Spending is indexed to an average month = 1.0. June runs <b>${(seas[5] * 100 - 100).toFixed(0)}% above average</b>, May ${(seas[4] * 100 - 100).toFixed(0)}% — school holidays and mid-year bills. December is the cheapest (${(seas[11] * 100 - 100).toFixed(0)}%).`, 'ins-season') +
     insightCard('cash-flow rhythm', 'The 6th and 13th of the month carry the bills',
       `Total spend by day of month. The 6th alone accounts for <b>${fmt.money(I.by_dayofmonth[5])}</b> and the 13th ${fmt.money(I.by_dayofmonth[12])} — GIRO/credit-card deductions that land on fixed dates. Everything else is small, steady drip spending.`, 'ins-dom') +
-    insightCard('life stage', 'Two children, +87% household burn',
+    insightCard('life stage', `Two children, +${Math.round((I.spend_per_year_after_second / I.spend_per_year_pre_kids - 1) * 100)}% household burn`,
       `Spending per year was <b>${fmt.money(I.spend_per_year_pre_kids)}</b> before Esther (to Sep 2021), <b>${fmt.money(I.spend_per_year_after_first)}</b> with one child, and <b>${fmt.money(I.spend_per_year_after_second)}</b> after Lydia (from Jun 2023). Domestic help, healthcare and kids categories are the main difference.`, 'ins-kids') +
     insightCard('tax', 'Effective tax rate is 4–6% of gross income',
       `Income tax paid vs gross income. Because a large part of gross is CPF contributions (not taxable), the rate looks low: it sat at ${(I.tax_pct_income['2020'] * 100).toFixed(1)}–${(I.tax_pct_income['2026'] * 100).toFixed(1)}% across the period.`, 'ins-tax') +
     insightCard('substitution', 'Dining out climbs faster than groceries',
       `Dining went from ${fmt.pct(diningShare[0], 1)} to ${fmt.pct(diningShare[diningShare.length - 1], 1)} of all spending while groceries moved ${fmt.pct(groceryShare[0], 1)} → ${fmt.pct(groceryShare[groceryShare.length - 1], 1)}. Monthly dining vs groceries correlation is only <b>r = ${I.corr_dining_groceries_monthly.toFixed(2)}</b> — they are complements rather than substitutes in your data.`, 'ins-mix') +
     insightCard('concentration', 'Where spending concentrates',
-      `Top 10 payees = <b>${fmt.pct(I.top10_merchant_share)}</b> of all spending; the single largest is the church (giving), then IRAS. The long tail (2,700+ one-off merchants) is only ~15%.`, 'ins-merch');
+      `Top 10 payees = <b>${fmt.pct(I.top10_merchant_share)}</b> of living spending; the single largest is <b>${D.merchants[0].name}</b>, then ${D.merchants[1].name}. The long tail (thousands of one-off merchants) is the rest.`, 'ins-merch');
 
   const C = id => document.getElementById(id);
 
@@ -797,10 +802,10 @@ function buildMethod(D, years) {
     <li><b>Transfers excluded.</b> Card-bill payments, own-account moves (UOB/SCB/OCBC), spouse transfers, cheque deposits, wallet top-ups and T-bill rollovers (DI… GIRO collections) are <code>Transfer</code> — they would otherwise double-count.</li>
     <li><b>Investments excluded from spending.</b> T-bill applications/redemptions, SRS, iFAST/FSM, CPF Investment Scheme and CPF top-ups are <code>Investment</code>; they move wealth, they are not consumption.</li>
     <li><b>Merchant extraction.</b> Where the bank printed a card/terminal number (e.g. NETS 16282362) or generic text, the real payee was taken from the second/third description column, then cleaned of "SINGAPORE SG / PTE LTD" noise and merged by brand.</li>
-    <li><b>Three-level hierarchy.</b> Group 1 = 15 standard buckets, Group 2 = sub-bucket, Group 3 = merchant/brand. The original free-text "Group 1" (51 inconsistent labels, e.g. Grocery vs Groceries, Home-Cook vs Groceries) was used only as a fallback signal.</li>
+    <li><b>Three-level hierarchy.</b> Group 1 = 13 spending buckets (plus Giving &amp; Charity and Taxes, kept out of spending), Group 2 = sub-bucket, Group 3 = merchant/brand. The original free-text "Group 1" (51 inconsistent labels, e.g. Grocery vs Groceries, Home-Cook vs Groceries) was used only as a fallback signal.</li>
     <li><b>Income includes CPF.</b> Salary is as credited (net of employee CPF); CPF contributions from the CPF statement are added back, so "Earned income" is gross. Interest, rebates and government payouts are separate Group 2s.</li>
     <li><b>Refunds stay net.</b> Negative amounts inside an expense category (insurance claims, returns) reduce that category instead of becoming income.</li>
-    <li><b>Income-linked vs living.</b> Cornerstone giving and IRAS tax are split out of spending as income-linked charges (tithe scales with income, tax with taxable income). "Living expenses" everywhere on this page means total spending minus those two.</li>
+    <li><b>Income-linked, not spending.</b> Cornerstone giving and IRAS tax are treated as an income adjustment: they are excluded from every spending chart, category and correlation, and shown only beside income. Savings = income − living − giving/tax.</li>
     <li><b>Long-run ledger.</b> <code>Book1.xlsx</code> (your own savings history 2010–2026, age 22 → 38) adds what bank statements cannot: the years before 2020 and investment returns. Its 2026 principal (S$1,501,794) is the per-person figure; the FIRE panel defaults to a deliberately conservative S$2.1M household instead.</li>`;
 
   const cm = D.categories['Cash & Miscellaneous'] || { years: [], children: {} };
@@ -813,7 +818,7 @@ function buildMethod(D, years) {
     <li><b>DCS card bills are unitemised.</b> ${fmt.money(dcs)} of "Bill Payment 361542332" was originally tagged Groceries by you; it is kept in Groceries as "DCS Card (unitemised)" — the individual purchases are not in the statements.</li>
     <li><b>Two different lenses.</b> The Overview wealth curve is cash-flow only (income − spending since Jan 2020, no returns, nothing before 2020). Book1 is the opposite: it carries the whole 2010–2026 history and books returns each year. Read them together — the gap between them is investment return.</li>
     <li><b>2026 is partial</b> (1 Jan → 14 Dec, ${fmt.pct(D.meta.ytd_2026)} of the year). All 2026 bars are as-recorded; correlations and CAGR use the annualised figure, and the FIRE panel uses the last-12-months window (14 Dec 2025 → 14 Dec 2026) instead.</li>
-    <li><b>Giving and tax are income-linked.</b> They sit inside "Spending" (so the savings rate nets them out), but the FIRE number capitalises living expenses only — the ${fmt.pct(D.fire.giving_ratio + D.fire.tax_ratio, 1)} of gross income they take while you work is assumed to disappear when income does. If you plan to keep giving after FIRE, fold it into the "spending after FIRE ÷ living" slider.</li>
+    <li><b>Giving and tax are income-linked.</b> They are subtracted from income, not counted as spending, so no spending chart includes them; the FIRE number capitalises living expenses only — the ${fmt.pct(D.fire.giving_ratio + D.fire.tax_ratio, 1)} of gross income they take while you work is assumed to disappear when income does. If you plan to keep giving after FIRE, fold it into the "spending after FIRE ÷ living" slider.</li>
     <li><b>The FIRE target is not a flat multiple.</b> It is the present value of post-FIRE spending from the age you stop to your life horizon (default 90), so it falls as you age (52 years to fund at 38, 35 at 55). The chart stops contributions at the retirement-age slider and draws the pot down afterwards — no infinite compounding.</li>
     <li><b>HDB flat ${fmt.money(D.fire.property_hdb)}</b> (61 years of lease left) is excluded from investable net worth: it is your home, and leasehold value decays. With the panel's default S$2.1M household portfolio, total net worth including the flat would be S$2,477,500; at S$1.5M each (S$3.0M) it would be S$3,377,500.</li>`;
 
