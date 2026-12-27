@@ -724,7 +724,7 @@ function drawFire(st, D) {
       <div><div class="l">Safe income at ${st.swr.toFixed(1)}%</div><div class="v">${fmt.money(sustainable)}</div></div>
     </div>
     <p class="hint" style="margin-top:10px">While working: household income ${fmt.money(m.incomeHh)} (you ${fmt.compact(st.income)} + wife ${fmt.compact(m.incomeHh - st.income)}), living ${fmt.money(m.livingHh)}, giving + tax ${fmt.money(m.linked)} (${st.linkedPct.toFixed(1)}% of income), saved ${fmt.money(m.savings)} a year. After FIRE: spend ${fmt.money(m.post)} a year, no giving/tax. Real return ${(r0 * 100).toFixed(2)}%. ${m.runsOut ? `<b style="color:#c0392b">Money runs out at ${m.runsOut}.</b>` : `Money lasts to ${st.horizon}.`}</p>
-    <p class="hint">The target falls with age because there are fewer years left to fund: ${fmt.money(targetNow)} today vs ${fmt.money(targetAtRetire)} at ${st.retireAge} (classic ${st.swr.toFixed(1)}% rule would say ${fmt.money(classic)}). Not counted: HDB flat ${fmt.money(D.fire.property_hdb)} (${D.fire.hdb_lease_years} years of lease left) — a home, not an income-producing asset.</p>`;
+    <p class="hint">The target falls with age because there are fewer years left to fund: ${fmt.money(targetNow)} today vs ${fmt.money(targetAtRetire)} at ${st.retireAge} (classic ${st.swr.toFixed(1)}% rule would say ${fmt.money(classic)}). On today's ${fmt.money(st.assets)} you could already spend ${fmt.money(st.assets / annuity(st.horizon - st.age, r0))} a year to ${st.horizon} without working another day (vs ${fmt.money(m.post)} planned). Not counted: HDB flat ${fmt.money(D.fire.property_hdb)} (${D.fire.hdb_lease_years} years of lease left) — a home, not an income-producing asset.</p>`;
 
   const kf = document.getElementById('kpi-fire');
   if (kf) {
