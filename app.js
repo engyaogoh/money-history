@@ -614,13 +614,14 @@ function buildBook(D) {
 /* ---------------------------------------------------------------- FIRE */
 function buildFire(D) {
   const f = D.fire;
-  const KEY = 'ey-fire-v3';
+  const KEY = 'ey-fire-v4';
   const linked0 = Math.round((f.giving_ratio + f.tax_ratio) * 1000) / 10;
+  // Defaults set by Eng Yao (Dec 2026): conservative household assumptions.
   const defaults = {
-    age: f.age, assets: f.assets_household, living: f.l12_living, spendMult: 1.30,
+    age: 39, assets: 2100000, living: 90000, spendMult: 1.30,
     linkedPct: linked0, income: f.l12_income, spousePct: 100,
-    ret: 5.0, infl: 2.5, swr: 4.0, growth: 3.0,
-    retireAge: 45, horizon: 90, postSpend: 1.0
+    ret: 6.0, infl: 2.5, swr: 3.0, growth: 3.0,
+    retireAge: 42, horizon: 95, postSpend: 1.0
   };
   let st = Object.assign({}, defaults);
   try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) st = Object.assign(st, saved); } catch (e) { }
@@ -800,7 +801,7 @@ function buildMethod(D, years) {
     <li><b>Income includes CPF.</b> Salary is as credited (net of employee CPF); CPF contributions from the CPF statement are added back, so "Earned income" is gross. Interest, rebates and government payouts are separate Group 2s.</li>
     <li><b>Refunds stay net.</b> Negative amounts inside an expense category (insurance claims, returns) reduce that category instead of becoming income.</li>
     <li><b>Income-linked vs living.</b> Cornerstone giving and IRAS tax are split out of spending as income-linked charges (tithe scales with income, tax with taxable income). "Living expenses" everywhere on this page means total spending minus those two.</li>
-    <li><b>Long-run ledger.</b> <code>Book1.xlsx</code> (your own savings history 2010–2026, age 22 → 38) adds what bank statements cannot: the years before 2020 and investment returns. Its 2026 principal (S$1,501,794) is the per-person net worth used in the FIRE panel.</li>`;
+    <li><b>Long-run ledger.</b> <code>Book1.xlsx</code> (your own savings history 2010–2026, age 22 → 38) adds what bank statements cannot: the years before 2020 and investment returns. Its 2026 principal (S$1,501,794) is the per-person figure; the FIRE panel defaults to a deliberately conservative S$2.1M household instead.</li>`;
 
   const cm = D.categories['Cash & Miscellaneous'] || { years: [], children: {} };
   const cash = sum(cm.years || []);
@@ -814,7 +815,7 @@ function buildMethod(D, years) {
     <li><b>2026 is partial</b> (1 Jan → 14 Dec, ${fmt.pct(D.meta.ytd_2026)} of the year). All 2026 bars are as-recorded; correlations and CAGR use the annualised figure, and the FIRE panel uses the last-12-months window (14 Dec 2025 → 14 Dec 2026) instead.</li>
     <li><b>Giving and tax are income-linked.</b> They sit inside "Spending" (so the savings rate nets them out), but the FIRE number capitalises living expenses only — the ${fmt.pct(D.fire.giving_ratio + D.fire.tax_ratio, 1)} of gross income they take while you work is assumed to disappear when income does. If you plan to keep giving after FIRE, fold it into the "spending after FIRE ÷ living" slider.</li>
     <li><b>The FIRE target is not a flat multiple.</b> It is the present value of post-FIRE spending from the age you stop to your life horizon (default 90), so it falls as you age (52 years to fund at 38, 35 at 55). The chart stops contributions at the retirement-age slider and draws the pot down afterwards — no infinite compounding.</li>
-    <li><b>HDB flat ${fmt.money(D.fire.property_hdb)}</b> (61 years of lease left) is excluded from investable net worth: it is your home, and leasehold value decays. Total net worth including it would be ${fmt.money(D.fire.assets_household + D.fire.property_hdb)}.</li>`;
+    <li><b>HDB flat ${fmt.money(D.fire.property_hdb)}</b> (61 years of lease left) is excluded from investable net worth: it is your home, and leasehold value decays. With the panel's default S$2.1M household portfolio, total net worth including the flat would be S$2,477,500; at S$1.5M each (S$3.0M) it would be S$3,377,500.</li>`;
 
   // taxonomy table
   const names = Object.keys(D.categories);
