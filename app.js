@@ -716,7 +716,7 @@ function drawFire(st, D) {
   el.innerHTML = '';
   lineChart(el, {
     labels: Array.from({ length: N + 1 }, (_, i) => String(st.age + i)),
-    yFmt: v => fmt.axis(v),
+    yFmt: v => fmt.axis(v), zero: true,
     series: [
       { name: 'Projected net worth (today\'s $)', color: '#12708a', values: assets, area: true },
       { name: 'FIRE target', color: '#e76f51', values: targ, dash: '6 4' }]
