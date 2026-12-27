@@ -614,12 +614,13 @@ function buildBook(D) {
 /* ---------------------------------------------------------------- FIRE */
 function buildFire(D) {
   const f = D.fire;
-  const KEY = 'ey-fire-v2';
+  const KEY = 'ey-fire-v3';
   const linked0 = Math.round((f.giving_ratio + f.tax_ratio) * 1000) / 10;
   const defaults = {
     age: f.age, assets: f.assets_household, living: f.l12_living, spendMult: 1.30,
     linkedPct: linked0, income: f.l12_income, spousePct: 100,
-    ret: 5.0, infl: 2.5, swr: 4.0, growth: 3.0
+    ret: 5.0, infl: 2.5, swr: 4.0, growth: 3.0,
+    retireAge: 45, horizon: 90, postSpend: 1.0
   };
   let st = Object.assign({}, defaults);
   try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) st = Object.assign(st, saved); } catch (e) { }
@@ -629,12 +630,15 @@ function buildFire(D) {
     { k: 'assets', label: 'Investable net worth (household)', min: 0, max: 6000000, step: 50000, fmt: v => fmt.money(v) },
     { k: 'living', label: 'Living expenses, last 12m (tracked)', min: 20000, max: 200000, step: 1000, fmt: v => fmt.money(v) },
     { k: 'spendMult', label: 'Household living ÷ tracked living', min: 1, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { k: 'retireAge', label: 'Age you plan to stop working', min: 35, max: 68, step: 1, fmt: v => v },
+    { k: 'horizon', label: 'Plan to (life expectancy)', min: 75, max: 100, step: 1, fmt: v => v },
+    { k: 'postSpend', label: 'Spending after FIRE ÷ living', min: 0.7, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + '×' },
     { k: 'linkedPct', label: 'Giving + tax, % of income while working', min: 0, max: 25, step: 0.5, fmt: v => v.toFixed(1) + '%' },
     { k: 'income', label: 'Your gross annual income', min: 50000, max: 400000, step: 1000, fmt: v => fmt.money(v) },
     { k: 'spousePct', label: "Wife's income, % of yours", min: 0, max: 200, step: 5, fmt: v => v + '%' },
     { k: 'ret', label: 'Expected nominal return', min: 0, max: 12, step: 0.25, fmt: v => v.toFixed(2) + '%' },
     { k: 'infl', label: 'Inflation', min: 0, max: 6, step: 0.1, fmt: v => v.toFixed(1) + '%' },
-    { k: 'swr', label: 'Safe withdrawal rate', min: 2.5, max: 5, step: 0.1, fmt: v => v.toFixed(1) + '%' },
+    { k: 'swr', label: 'Safe withdrawal rate (classic check)', min: 2.5, max: 5, step: 0.1, fmt: v => v.toFixed(1) + '%' },
     { k: 'growth', label: 'Annual growth of your savings', min: 0, max: 10, step: 0.25, fmt: v => v.toFixed(2) + '%' },
   ];
 
@@ -664,92 +668,123 @@ function buildFire(D) {
   drawFire(st, D);
 }
 
-function fireCalc(st, spendMult, swrPct) {
+/* Present value of 1 per year for n years at real return r */
+function annuity(n, r) {
+  if (n <= 0) return 0;
+  return Math.abs(r) < 1e-9 ? n : (1 - Math.pow(1 + r, -n)) / r;
+}
+
+/* The model.
+   - While age < retireAge: assets earn the real return and you add savings.
+   - From retireAge: contributions stop and you draw the post-FIRE living cost.
+   - target(age) = PV of post-FIRE living from that age to the horizon: the number
+     of years left to fund shrinks as you age, so the target falls with age. */
+function fireModel(st, spendMult, retireAge, realReturn, horizon) {
   const incomeHh = st.income * (1 + st.spousePct / 100);
   const livingHh = st.living * spendMult;
   const linked = incomeHh * st.linkedPct / 100;
   const savings = incomeHh - livingHh - linked;
-  const target = livingHh / (swrPct / 100);
-  const realReturn = (1 + st.ret / 100) / (1 + st.infl / 100) - 1;
-  let a = st.assets, years = 0;
-  while (a < target && years < 60) {
-    a = a * (1 + realReturn) + savings * Math.pow(1 + st.growth / 100, years);
-    years++;
+  const post = livingHh * st.postSpend;
+  const targetAt = age => post * annuity(horizon - age, realReturn);
+
+  const path = {};
+  let a = st.assets;
+  for (let age = st.age; age <= horizon; age++) {
+    path[age] = a;
+    const working = age < retireAge;
+    a = a * (1 + realReturn) + (working ? savings * Math.pow(1 + st.growth / 100, age - st.age) : -post);
   }
-  return { incomeHh, livingHh, linked, savings, target, years: a >= target ? years : null, realReturn };
+  let runsOut = null;
+  for (let age = st.age; age <= horizon; age++) { if (path[age] <= 0) { runsOut = age; break; } }
+  let fiAge = null;
+  for (let age = st.age; age <= horizon; age++) { if (path[age] >= targetAt(age)) { fiAge = age; break; } }
+
+  return { incomeHh, livingHh, linked, savings, post, targetAt, path, realReturn, runsOut, fiAge };
 }
 
 function drawFire(st, D) {
   const el = document.getElementById('chart-fire');
-  const r = fireCalc(st, st.spendMult, st.swr);
-  const progress = st.assets / r.target;
-  const fi = r.years === 0;
-  const fiAge = r.years === null ? null : st.age + r.years;
-  const sustainable = st.assets * st.swr / 100;
+  const r0 = (1 + st.ret / 100) / (1 + st.infl / 100) - 1;
+  const m = fireModel(st, st.spendMult, st.retireAge, r0, st.horizon);
+  const targetNow = m.targetAt(st.age), targetAtRetire = m.targetAt(st.retireAge);
+  const assetsAtRetire = m.path[st.retireAge] ?? st.assets;
+  const fundedRetire = assetsAtRetire / targetAtRetire;
+  const fundedNow = st.assets / targetNow;
+  const sustainable = assetsAtRetire * st.swr / 100;
+  const classic = m.post / (st.swr / 100);
 
   document.getElementById('fire-out').innerHTML = `
-    <div class="lbl">FIRE number — ${fmt.money(r.livingHh)} of annual household living expenses at ${st.swr.toFixed(1)}% SWR</div>
-    <div class="big">${fmt.money(r.target)}</div>
-    <div class="progress"><i style="width:${Math.min(progress * 100, 100).toFixed(1)}%"></i></div>
-    <div class="lbl">${fmt.pct(progress, 0)} funded · ${fmt.money(st.assets)} investable${fi ? ' · <b style="color:#1f8a5b">already financially independent</b>' : ''}</div>
+    <div class="lbl">FIRE number if you stop at ${st.retireAge} — ${fmt.money(m.post)} of spending to fund from ${st.retireAge} to ${st.horizon}</div>
+    <div class="big">${fmt.money(targetAtRetire)}</div>
+    <div class="progress"><i style="width:${Math.min(fundedRetire * 100, 100).toFixed(1)}%"></i></div>
+    <div class="lbl">${fmt.pct(fundedRetire, 0)} funded at ${st.retireAge} · projected ${fmt.money(assetsAtRetire)} vs ${fmt.money(targetAtRetire)} needed${m.fiAge === st.age ? ' · <b style="color:#1f8a5b">already financially independent</b>' : ''}</div>
     <div class="mini">
-      <div><div class="l">${fi ? 'Already FI' : 'Years to FIRE'}</div><div class="v">${fi ? '0' : (r.years === null ? '—' : r.years)}</div></div>
-      <div><div class="l">FIRE age</div><div class="v">${fiAge === null ? '—' : fiAge}</div></div>
+      <div><div class="l">Earliest FI age</div><div class="v">${m.fiAge === null ? '—' : m.fiAge}</div></div>
+      <div><div class="l">Net worth at ${st.retireAge}</div><div class="v">${fmt.money(assetsAtRetire)}</div></div>
       <div><div class="l">Safe income at ${st.swr.toFixed(1)}%</div><div class="v">${fmt.money(sustainable)}</div></div>
     </div>
-    <p class="hint" style="margin-top:10px">While working: household income ${fmt.money(r.incomeHh)} (you ${fmt.compact(st.income)} + wife ${fmt.compact(r.incomeHh - st.income)}), living ${fmt.money(r.livingHh)}, giving + tax ${fmt.money(r.linked)} (${st.linkedPct.toFixed(1)}% of income), saved ${fmt.money(r.savings)} (${fmt.pct(r.savings / r.incomeHh)}). Real return ${(r.realReturn * 100).toFixed(2)}%.</p>
-    <p class="hint">After FIRE the giving and tax lines fall away with income — that is why the target is built on living expenses only. Not counted: HDB flat ${fmt.money(D.fire.property_hdb)} (${D.fire.hdb_lease_years} years of lease left) — a home, not an income-producing asset.</p>`;
+    <p class="hint" style="margin-top:10px">While working: household income ${fmt.money(m.incomeHh)} (you ${fmt.compact(st.income)} + wife ${fmt.compact(m.incomeHh - st.income)}), living ${fmt.money(m.livingHh)}, giving + tax ${fmt.money(m.linked)} (${st.linkedPct.toFixed(1)}% of income), saved ${fmt.money(m.savings)} a year. After FIRE: spend ${fmt.money(m.post)} a year, no giving/tax. Real return ${(r0 * 100).toFixed(2)}%. ${m.runsOut ? `<b style="color:#c0392b">Money runs out at ${m.runsOut}.</b>` : `Money lasts to ${st.horizon}.`}</p>
+    <p class="hint">The target falls with age because there are fewer years left to fund: ${fmt.money(targetNow)} today vs ${fmt.money(targetAtRetire)} at ${st.retireAge} (classic ${st.swr.toFixed(1)}% rule would say ${fmt.money(classic)}). Not counted: HDB flat ${fmt.money(D.fire.property_hdb)} (${D.fire.hdb_lease_years} years of lease left) — a home, not an income-producing asset.</p>`;
 
   const kf = document.getElementById('kpi-fire');
   if (kf) {
-    kf.textContent = fmt.pct(progress, 0);
+    kf.textContent = fmt.pct(fundedRetire, 0);
     document.getElementById('kpi-fire-foot').textContent =
-      fi ? `already FI · FIRE number ${fmt.money(r.target)}` : `~${r.years} yrs · FIRE at age ${fiAge}`;
+      `funded at ${st.retireAge} · FIRE number ${fmt.money(targetAtRetire)}`;
   }
 
-  const N = Math.max(Math.min((r.years === null ? 30 : r.years) + 8, 40), 22);
-  let a = st.assets; const assets = [], targ = [];
-  for (let t = 0; t <= N; t++) {
-    assets.push(a); targ.push(r.target);
-    a = a * (1 + r.realReturn) + r.savings * Math.pow(1 + st.growth / 100, t);
-  }
+  /* ---- projection to the horizon ---- */
+  const ages = []; for (let a = st.age; a <= st.horizon; a++) ages.push(a);
+  const pathVals = ages.map(a => Math.max(m.path[a], 0));
+  const targVals = ages.map(a => m.targetAt(a));
   el.innerHTML = '';
   lineChart(el, {
-    labels: Array.from({ length: N + 1 }, (_, i) => String(st.age + i)),
+    labels: ages.map(String),
     yFmt: v => fmt.axis(v), zero: true,
     series: [
-      { name: 'Projected net worth (today\'s $)', color: '#12708a', values: assets, area: true },
-      { name: 'FIRE target', color: '#e76f51', values: targ, dash: '6 4' }]
+      { name: 'Projected net worth (today\'s $)', color: '#12708a', values: pathVals, area: true },
+      { name: 'FIRE target at that age', color: '#e76f51', values: targVals, dash: '6 4' }]
   });
+  // retirement marker
+  const svg = el.querySelector('svg');
+  if (svg) {
+    const vb = svg.getAttribute('viewBox').split(' ').map(Number);
+    const w = vb[2], h = vb[3], mL = 46 + 6, mR = 10, mT = 28, mB = 26;
+    const x = 46 + ((st.retireAge - st.age) / Math.max(ages.length - 1, 1)) * (w - 46 - 10);
+    svg.appendChild(S('line', { x1: x, x2: x, y1: mT, y2: h - mB, stroke: '#0d2b40', 'stroke-width': 1.2, 'stroke-dasharray': '3 3', opacity: .55 }));
+    svg.appendChild(S('text', { x: x + 5, y: mT + 10, class: 'axis', fill: '#0d2b40', style: 'font-size:10px;font-weight:600' }, `retire ${st.retireAge}`));
+  }
 
-  const scen = [1.0, 1.15, 1.3, 1.5, 2.0].map(m => ({ m, ...fireCalc(st, m, st.swr) }));
+  /* ---- scenario table: retire at different ages ---- */
+  const ageOpts = [Math.max(st.age, 38), 40, 42, 45, 50, 55, 60].filter((v, i, a) => v >= st.age && a.indexOf(v) === i);
   document.getElementById('fire-scenarios').innerHTML = `<table class="tbl compact">
-    <thead><tr><th>Household living</th><th>FIRE number</th><th>Funded</th><th>Years</th><th>FIRE age</th></tr></thead>
-    <tbody>${scen.map(s => {
-      const p = st.assets / s.target;
-      return `<tr><td>${s.m.toFixed(2)}× (${(st.living * s.m / 1000).toFixed(0)}k)</td>
-        <td>${fmt.money(s.target)}</td>
-        <td class="${p >= 1 ? 'up' : ''}">${fmt.pct(p, 0)}</td>
-        <td>${s.years === null ? '—' : s.years}</td><td>${s.years === null ? '—' : st.age + s.years}</td></tr>`;
+    <thead><tr><th>Stop at</th><th>Target then</th><th>Projected</th><th>Funded</th><th>Years worked</th></tr></thead>
+    <tbody>${ageOpts.map(ra => {
+      const mm = fireModel(st, st.spendMult, ra, r0, st.horizon);
+      const tgt = mm.targetAt(ra), proj = mm.path[ra] ?? 0, fnd = proj / tgt;
+      return `<tr><td>age ${ra}${ra === st.age ? ' (now)' : ''}</td>
+        <td>${fmt.money(tgt)}</td><td>${fmt.money(proj)}</td>
+        <td class="${fnd >= 1 ? 'up' : 'down'}">${fmt.pct(fnd, 0)}</td>
+        <td>${ra - st.age}</td></tr>`;
     }).join('')}</tbody></table>`;
 
-  const swrs = [3, 3.5, 4, 4.5, 5];
-  const mults = [1.0, 1.15, 1.3, 1.5, 2.0];
-  let html = `<table class="tbl compact"><thead><tr><th>living</th>${swrs.map(x => `<th>${x}%</th>`).join('')}</tr></thead><tbody>`;
-  mults.forEach(m => {
-    html += `<tr><td>${m.toFixed(2)}× (${(st.living * m / 1000).toFixed(0)}k)</td>` +
-      swrs.map(x => {
-        const s = fireCalc(st, m, x);
-        return `<td>${s.years === null ? '—' : s.years}</td>`;
-      }).join('') + '</tr>';
+  /* ---- sensitivity: retire age × real return ---- */
+  const mults = ageOpts.slice(0, 6);
+  const rets = [2, 3, 4, 5, 6];
+  let html = `<table class="tbl compact"><thead><tr><th>stop at</th>${rets.map(x => `<th>${x}%</th>`).join('')}</tr></thead><tbody>`;
+  mults.forEach(ra => {
+    html += `<tr><td>age ${ra}</td>` + rets.map(x => {
+      const mm = fireModel(st, st.spendMult, ra, x / 100, st.horizon);
+      const fnd = (mm.path[ra] ?? 0) / mm.targetAt(ra);
+      const col = fnd >= 1 ? 'color:#1f8a5b' : 'color:#c0392b';
+      return `<td style="${col}">${fmt.pct(fnd, 0)}</td>`;
+    }).join('') + '</tr>';
   });
   html += '</tbody></table>';
   document.getElementById('fire-sens').innerHTML = html;
 
   document.getElementById('fire-note').innerHTML =
-    `<b>How to read this.</b> Living expenses = last-12-months tracked spending (${fmt.money(D.fire.l12_expense)}) minus giving and IRAS tax (${fmt.money(D.fire.l12_linked)}) = <b>${fmt.money(D.fire.l12_living)}</b>. ` +
-    `Those two are income-linked — ${(D.fire.giving_ratio * 100).toFixed(1)}% + ${(D.fire.tax_ratio * 100).toFixed(1)}% ≈ <b>${((D.fire.giving_ratio + D.fire.tax_ratio) * 100).toFixed(1)}% of gross income</b> over 2023–25 — so they are charged against income while you work and assumed to stop when income stops. ` +
-    `Investable net worth defaults to S$1.5M each (S$3.0M household). Household living = ${st.spendMult.toFixed(2)}× tracked, covering what your wife spends outside these accounts.`;
+    `<b>How to read this.</b> The target is no longer a flat 25× — it is the present value of your post-FIRE spending from the day you stop to age ${st.horizon}, discounted at the real return (${(r0 * 100).toFixed(2)}%). Stop at 40 and the pot has to last 50 years; stop at 55 and only 35 — so the target shrinks as you age (<b>${fmt.money(m.targetAt(38))} at 38 → ${fmt.money(m.targetAt(45))} at 45 → ${fmt.money(m.targetAt(55))} at 55</b>). Contributions stop at the age you pick — the curve is no longer an infinite hockey stick. Living = ${fmt.money(m.livingHh)} a year (${st.spendMult.toFixed(2)}× tracked), giving and IRAS tax (${st.linkedPct.toFixed(1)}% of income) fall away at FIRE, and retirement spending is ${st.postSpend.toFixed(2)}× living. The classic ${st.swr.toFixed(1)}% rule is shown only as a cross-check. Because the draw (${(m.post / Math.max(m.path[st.retireAge], 1) * 100).toFixed(1)}% of the pot) is below the real return, the pot keeps growing after you stop — that is surplus, not an error: spend more after FIRE, stop earlier, or give more.`;
 }
 
 /* ---------------------------------------------------------------- method */
@@ -777,7 +812,8 @@ function buildMethod(D, years) {
     <li><b>DCS card bills are unitemised.</b> ${fmt.money(dcs)} of "Bill Payment 361542332" was originally tagged Groceries by you; it is kept in Groceries as "DCS Card (unitemised)" — the individual purchases are not in the statements.</li>
     <li><b>Two different lenses.</b> The Overview wealth curve is cash-flow only (income − spending since Jan 2020, no returns, nothing before 2020). Book1 is the opposite: it carries the whole 2010–2026 history and books returns each year. Read them together — the gap between them is investment return.</li>
     <li><b>2026 is partial</b> (1 Jan → 14 Dec, ${fmt.pct(D.meta.ytd_2026)} of the year). All 2026 bars are as-recorded; correlations and CAGR use the annualised figure, and the FIRE panel uses the last-12-months window (14 Dec 2025 → 14 Dec 2026) instead.</li>
-    <li><b>Giving and tax are income-linked.</b> They sit inside "Spending" (so the savings rate nets them out), but the FIRE number capitalises living expenses only — the ${fmt.pct(D.fire.giving_ratio + D.fire.tax_ratio, 1)} of gross income they take while you work is assumed to disappear when income does. If you plan to keep giving after FIRE, raise the "giving + tax %" slider.</li>
+    <li><b>Giving and tax are income-linked.</b> They sit inside "Spending" (so the savings rate nets them out), but the FIRE number capitalises living expenses only — the ${fmt.pct(D.fire.giving_ratio + D.fire.tax_ratio, 1)} of gross income they take while you work is assumed to disappear when income does. If you plan to keep giving after FIRE, fold it into the "spending after FIRE ÷ living" slider.</li>
+    <li><b>The FIRE target is not a flat multiple.</b> It is the present value of post-FIRE spending from the age you stop to your life horizon (default 90), so it falls as you age (52 years to fund at 38, 35 at 55). The chart stops contributions at the retirement-age slider and draws the pot down afterwards — no infinite compounding.</li>
     <li><b>HDB flat ${fmt.money(D.fire.property_hdb)}</b> (61 years of lease left) is excluded from investable net worth: it is your home, and leasehold value decays. Total net worth including it would be ${fmt.money(D.fire.assets_household + D.fire.property_hdb)}.</li>`;
 
   // taxonomy table
